@@ -1,37 +1,16 @@
-#!/usr/bin/env python3
-"""
-api-router Web UI server.
-Launches a local web dashboard for managing providers, switching models,
-viewing costs, and testing connectivity -- all without touching the command line.
-
-Usage:
-    python server.py              # Start on port 8790
-    python server.py --port 9000  # Custom port
-    python server.py --open       # Auto-open browser
-"""
-from __future__ import annotations
-
-import argparse
-import json
-import os
-import re
-import sys
-import time
-import webbrowser
+import sys, os, json, re, time, argparse, webbrowser, shutil
 from datetime import datetime
-from http.server import HTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
+from http.server import HTTPServer, BaseHTTPRequestHandler
+from socketserver import ThreadingMixIn
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError, URLError
+import threading
 
 SKILL_DIR = Path(__file__).resolve().parent.parent
 PROVIDERS_FILE = SKILL_DIR / "references" / "providers.json"
 USAGE_LOG = SKILL_DIR / "references" / "usage.json"
 CODEX_CONFIG = Path.home() / ".codex" / "config.toml"
-
-# ---------------------------------------------------------------------------
-# Data helpers
-# ---------------------------------------------------------------------------
 
 def load_json(path):
     if path.exists():
@@ -69,10 +48,11 @@ def get_current_model():
     model = ""
     provider = ""
     for line in config.split("\n"):
-        m = re.match(r'^model\s*=\s*"(.+)"', line.strip())
+        line = line.strip()
+        m = re.match(r'^model\s*=\s*"(.+)"', line)
         if m:
             model = m.group(1)
-        m = re.match(r'^model_provider\s*=\s*"(.+)"', line.strip())
+        m = re.match(r'^model_provider\s*=\s*"(.+)"', line)
         if m:
             provider = m.group(1)
     return provider, model
@@ -92,10 +72,10 @@ def api_key_status():
 def test_provider(provider):
     key = os.environ.get(provider.get("envKey", ""), "")
     if not key:
-        return {"ok": False, "error": "未设置 API 密钥", "latency": 0}
+        return {"ok": False, "error": "no API key", "latency": 0}
     models = provider.get("models", [])
     if not models:
-        return {"ok": False, "error": "无可用模型", "latency": 0}
+        return {"ok": False, "error": "no models", "latency": 0}
     cheapest = min(models, key=lambda m: m.get("costPerMInput", 999))
     base = provider["baseUrl"].rstrip("/")
     url = f"{base}/chat/completions"
@@ -118,7 +98,7 @@ def switch_model(provider_id, model_id, cfg):
     pmap = {p["id"]: p for p in cfg["providers"]}
     provider = pmap.get(provider_id)
     if not provider:
-        return False, "未找到该提供商"
+        return False, "Provider not found"
     model_cfg = None
     for m in provider.get("models", []):
         if m["id"] == model_id:
@@ -139,12 +119,11 @@ def switch_model(provider_id, model_id, cfg):
     return True, f"Switched to {provider_id}/{model_id}"
 
 def update_env_key(provider_id, api_key, cfg):
-    """Store API key in environment for this session."""
     for p in cfg["providers"]:
         if p["id"] == provider_id:
             os.environ[p["envKey"]] = api_key
             return True, f"Key set for {provider_id}"
-    return False, "未找到该提供商"
+    return False, "Provider not found"
 
 def get_fallback_config(cfg):
     routing = cfg.get("routing", {})
@@ -154,140 +133,165 @@ def get_fallback_config(cfg):
         "multimodal": [f"{s['provider']}/{s['model']}" for s in routing.get("multimodalFallback", [])],
     }
 
-
-# ---------------------------------------------------------------------------
-# HTTP handler
-# ---------------------------------------------------------------------------
+# Thread-safe HTTP server
+class ThreadedHTTPServer(ThreadingMixIn, HTTPServer):
+    daemon_threads = True
 
 class Handler(BaseHTTPRequestHandler):
-    cfg = None  # set at server start
+    cfg = None
 
     def log_message(self, fmt, *args):
-        pass  # silence default logging
+        pass
 
-    def _json(self, code, data):
-        body = json.dumps(data, ensure_ascii=False).encode("utf-8")
-        self.send_response(code)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.end_headers()
-        self.wfile.write(body)
+    def _send_json(self, code, data):
+        try:
+            body = json.dumps(data, ensure_ascii=False).encode("utf-8")
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.wfile.write(body)
+        except Exception:
+            pass
 
-    def _html(self, code, html):
-        body = html.encode("utf-8")
-        self.send_response(code)
-        self.send_header("Content-Type", "text/html; charset=utf-8")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
+    def _send_html(self, code, html):
+        try:
+            body = html.encode("utf-8")
+            self.send_response(code)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.wfile.write(body)
+        except Exception:
+            pass
 
     def _read_body(self):
-        length = int(self.headers.get("Content-Length", 0))
-        return json.loads(self.rfile.read(length)) if length else {}
+        try:
+            length = int(self.headers.get("Content-Length", 0))
+            return json.loads(self.rfile.read(length)) if length else {}
+        except Exception:
+            return {}
 
     def do_OPTIONS(self):
-        self.send_response(204)
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
-        self.end_headers()
+        try:
+            self.send_response(204)
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type")
+            self.send_header("Connection", "close")
+            self.end_headers()
+        except Exception:
+            pass
 
     def do_GET(self):
-        path = self.path.split("?")[0]
-        if path == "/" or path == "/index.html":
-            self._html(200, WEB_UI)
-        elif path == "/api/status":
-            cfg = self.cfg
-            cur_p, cur_m = get_current_model()
-            providers_out = []
-            for p in cfg["providers"]:
-                models_out = []
-                for m in p.get("models", []):
-                    models_out.append({
-                        "id": m["id"],
-                        "displayName": m.get("displayName", m["id"]),
-                        "multimodal": m.get("multimodal", False),
-                        "tier": m.get("tier", "?"),
-                        "costIn": m.get("costPerMInput", 0),
-                        "costOut": m.get("costPerMOutput", 0),
-                        "context": m.get("contextWindow", 0),
-                        "active": p["id"] == cur_p and m["id"] == cur_m,
-                    })
-                providers_out.append({
-                    "id": p["id"],
-                    "shortcut": p.get("shortcut", ""),
-                    "displayName": p.get("displayName", p["id"]),
-                    "baseUrl": p.get("baseUrl", ""),
-                    "envKey": p.get("envKey", ""),
-                    "hasKey": bool(os.environ.get(p.get("envKey", ""), "")),
-                    "models": models_out,
-                })
-            self._json(200, {
-                "currentProvider": cur_p,
-                "currentModel": cur_m,
-                "providers": providers_out,
-                "keys": api_key_status(),
-                "fallback": get_fallback_config(cfg),
-            })
-        elif path == "/api/cost":
-            u = load_usage()
-            budget = self.cfg.get("budget", {}).get("monthlyLimitCny", 100)
-            stats = {}
-            for e in u.get("entries", []):
-                k = f"{e.get('p','?')}/{e.get('m','?')}"
-                s = stats.setdefault(k, {"calls": 0, "cost": 0.0})
-                s["calls"] += 1
-                s["cost"] += e.get("cost", 0)
-            self._json(200, {
-                "totalIn": u.get("totalIn", 0),
-                "totalOut": u.get("totalOut", 0),
-                "totalCost": u.get("totalCost", 0),
-                "budget": budget,
-                "remaining": budget - u.get("totalCost", 0),
-                "pct": round(u.get("totalCost", 0) / budget * 100, 1) if budget else 0,
-                "perModel": stats,
-                "entries": u.get("entries", [])[-50:],
-            })
-        elif path == "/api/config":
-            self._json(200, {"toml": get_codex_config()})
-        else:
-            self._json(404, {"error": "not found"})
+        try:
+            path = self.path.split("?")[0]
+            if path == "/" or path == "/index.html":
+                self._send_html(200, WEB_UI)
+            elif path == "/api/status":
+                self._handle_status()
+            elif path == "/api/cost":
+                self._handle_cost()
+            elif path == "/api/config":
+                self._send_json(200, {"toml": get_codex_config()})
+            elif path == "/api/health":
+                self._send_json(200, {"ok": True, "ts": datetime.now().isoformat()})
+            else:
+                self._send_json(404, {"error": "not found"})
+        except Exception as e:
+            try:
+                self._send_json(500, {"error": str(e)})
+            except:
+                pass
 
     def do_POST(self):
-        path = self.path.split("?")[0]
-        body = self._read_body()
-
-        if path == "/api/switch":
-            ok, msg = switch_model(body["provider"], body["model"], self.cfg)
-            self._json(200 if ok else 400, {"ok": ok, "message": msg})
-
-        elif path == "/api/test":
-            results = {}
-            for p in self.cfg["providers"]:
-                if body.get("provider") and p["id"] != body["provider"]:
-                    continue
-                results[p["id"]] = test_provider(p)
-            self._json(200, results)
-
-        elif path == "/api/set-key":
-            ok, msg = update_env_key(body["provider"], body["apiKey"], self.cfg)
-            self._json(200 if ok else 400, {"ok": ok, "message": msg})
-
-        elif path == "/api/save-config":
-            if "toml" in body:
-                set_codex_config(body["toml"])
-                self._json(200, {"ok": True, "message": "配置已保存"})
+        try:
+            path = self.path.split("?")[0]
+            body = self._read_body()
+            if path == "/api/switch":
+                ok, msg = switch_model(body.get("provider",""), body.get("model",""), self.cfg)
+                self._send_json(200 if ok else 400, {"ok": ok, "message": msg})
+            elif path == "/api/test":
+                results = {}
+                for p in self.cfg["providers"]:
+                    if body.get("provider") and p["id"] != body["provider"]:
+                        continue
+                    results[p["id"]] = test_provider(p)
+                self._send_json(200, results)
+            elif path == "/api/set-key":
+                ok, msg = update_env_key(body.get("provider",""), body.get("apiKey",""), self.cfg)
+                self._send_json(200 if ok else 400, {"ok": ok, "message": msg})
+            elif path == "/api/save-config":
+                if "toml" in body:
+                    set_codex_config(body["toml"])
+                    self._send_json(200, {"ok": True, "message": "Config saved"})
+                else:
+                    self._send_json(400, {"ok": False, "message": "missing toml"})
             else:
-                self._json(400, {"ok": False, "message": "缺少配置内容"})
+                self._send_json(404, {"error": "not found"})
+        except Exception as e:
+            try:
+                self._send_json(500, {"error": str(e)})
+            except:
+                pass
 
-        else:
-            self._json(404, {"error": "not found"})
+    def _handle_status(self):
+        cfg = self.cfg
+        cur_p, cur_m = get_current_model()
+        providers_out = []
+        for p in cfg["providers"]:
+            models_out = []
+            for m in p.get("models", []):
+                models_out.append({
+                    "id": m["id"],
+                    "displayName": m.get("displayName", m["id"]),
+                    "multimodal": m.get("multimodal", False),
+                    "tier": m.get("tier", "?"),
+                    "costIn": m.get("costPerMInput", 0),
+                    "costOut": m.get("costPerMOutput", 0),
+                    "context": m.get("contextWindow", 0),
+                    "active": p["id"] == cur_p and m["id"] == cur_m,
+                })
+            providers_out.append({
+                "id": p["id"],
+                "shortcut": p.get("shortcut", ""),
+                "displayName": p.get("displayName", p["id"]),
+                "baseUrl": p.get("baseUrl", ""),
+                "envKey": p.get("envKey", ""),
+                "hasKey": bool(os.environ.get(p.get("envKey", ""), "")),
+                "models": models_out,
+            })
+        self._send_json(200, {
+            "currentProvider": cur_p,
+            "currentModel": cur_m,
+            "providers": providers_out,
+            "keys": api_key_status(),
+            "fallback": get_fallback_config(cfg),
+        })
 
+    def _handle_cost(self):
+        u = load_usage()
+        budget = self.cfg.get("budget", {}).get("monthlyLimitCny", 100)
+        stats = {}
+        for e in u.get("entries", []):
+            k = f"{e.get('p','?')}/{e.get('m','?')}"
+            s = stats.setdefault(k, {"calls": 0, "cost": 0.0})
+            s["calls"] += 1
+            s["cost"] += e.get("cost", 0)
+        self._send_json(200, {
+            "totalIn": u.get("totalIn", 0),
+            "totalOut": u.get("totalOut", 0),
+            "totalCost": u.get("totalCost", 0),
+            "budget": budget,
+            "remaining": budget - u.get("totalCost", 0),
+            "pct": round(u.get("totalCost", 0) / budget * 100, 1) if budget else 0,
+            "perModel": stats,
+            "entries": u.get("entries", [])[-50:],
+        })
 
-# ---------------------------------------------------------------------------
-# Web UI (self-contained single HTML)
-# ---------------------------------------------------------------------------
 
 WEB_UI = r'''<!DOCTYPE html>
 <html lang="zh-CN">
@@ -378,7 +382,8 @@ function toast(m,ok=true){const d=document.createElement('div');d.className='toa
 const TZ={primary:'主力',budget:'经济',fallback:'备用',multimodal:'多模态',premium:'旗舰'};
 const TC={primary:'badge-green',budget:'badge-blue',fallback:'badge-yellow',multimodal:'badge-purple',premium:'badge-red'};
 function renderStatus(){const d=statusData;const bx=document.getElementById('current-boxes');let cur=null;for(const p of d.providers)for(const m of p.models)if(m.active)cur={provider:p,model:m};if(cur){bx.innerHTML='<div class="card"><div class="stat"><div class="num" style="font-size:18px">'+cur.model.displayName+'</div><div class="label">当前模型</div></div></div><div class="card"><div class="stat"><div class="num" style="font-size:18px">'+cur.provider.displayName+'</div><div class="label">当前提供商</div></div></div><div class="card"><div class="stat"><div class="num" style="font-size:18px">'+cur.model.costIn+' / '+cur.model.costOut+'</div><div class="label">价格 (元/百万Token 输入/输出)</div></div></div>';}else{bx.innerHTML='<div class="card" style="grid-column:1/-1"><div class="empty">未检测到当前模型，请在下方选择一个模型切换</div></div>';}
-const ls=document.getElementById('providers-list');ls.innerHTML='';for(const p of d.providers){let mh='';for(const m of p.models){const mm=m.multimodal?'<span class="badge badge-purple">视觉</span>':' ';const a=m.active?'active':'';const t=TC[m.tier]||'badge-blue';const tl=TZ[m.tier]||m.tier;const ct=(m.context/1000)|0;mh+='<div class="model-row '+a+'" onclick="switchModel(\''+p.id+'\',\''+m.id+'\')"><span class="model-name">'+mm+' '+m.displayName+'</span><span class="model-meta"><span class="badge '+t+'">'+tl+'</span><span>'+m.costIn+'/'+m.costOut+' 元</span><span>'+ct+'K</span></span></div>';}const kb=p.hasKey?'<span class="badge badge-green">已配置</span>':'<span class="badge badge-red">未配置</span>';ls.innerHTML+='<div class="card" style="margin-top:16px"><h2>'+p.displayName+' <span style="font-size:12px;color:var(--dim)">('+p.id+'/'+p.shortcut+')</span> '+kb+' <span style="flex:1"></span><button class="btn btn-ghost btn-sm" onclick="testProvider(\''+p.id+'\')">测试</button></h2>'+mh+'</div>';}
+const ls=document.getElementById('providers-list');ls.innerHTML='';for(const p of d.providers){let mh='';for(const m of p.models){const mm=m.multimodal?'<span class="badge badge-purple">视觉</span>':' ';const a=m.active?'active':'';const t=TC[m.tier]||'badge-blue';const tl=TZ[m.tier]||m.tier;const ct=(m.context/1000)|0;mh+='<div class="model-row '+a+'" onclick="switchModel(\''+p.id+'\',\''+m.id+'\')"><span class="model-name">'+mm+' '+m.displayName+'</span><span class="model-meta"><span class="badge '+t+'">'+tl+'</span><span>'+m.costIn+'/'+m.costOut+' 元</span><span>'+ct+'K</span></span></div>';}
+const kb=p.hasKey?'<span class="badge badge-green">已配置</span>':'<span class="badge badge-red">未配置</span>';ls.innerHTML+='<div class="card" style="margin-top:16px"><h2>'+p.displayName+' <span style="font-size:12px;color:var(--dim)">('+p.id+'/'+p.shortcut+')</span> '+kb+' <span style="flex:1"></span><button class="btn btn-ghost btn-sm" onclick="testProvider(\''+p.id+'\')">测试</button></h2>'+mh+'</div>';}
 const fb=document.getElementById('fallback-display');const rc=a=>a.map(s=>'<span class="fallback-node">'+s+'</span>').join(' <span class="fallback-arrow">&#8594;</span> ');fb.innerHTML='<p style="font-size:13px;color:var(--dim);margin-bottom:8px">文本任务回退链路：</p><div class="fallback-chain">'+rc(d.fallback.text||[])+'</div><p style="font-size:13px;color:var(--dim);margin:14px 0 8px">多模态任务回退链路（图片/视频）：</p><div class="fallback-chain">'+rc(d.fallback.multimodal||[])+'</div>';}
 async function loadStatus(){statusData=await api('/api/status');renderStatus();}
 async function switchModel(p,m){if(!confirm('确定要切换模型吗？\n提供商: '+p+'\n模型: '+m+'\n切换后需重启 Codex CLI。'))return;const r=await api('/api/switch',{method:'POST',body:JSON.stringify({provider:p,model:m})});toast(r.message,r.ok);if(r.ok)loadStatus();}
@@ -394,25 +399,20 @@ loadStatus().then(()=>{renderKeys();});
 </script>
 </body></html>'''
 
-
-# ---------------------------------------------------------------------------
-# Main
-# ---------------------------------------------------------------------------
-
 def main():
     ap = argparse.ArgumentParser(description="api-router Web UI")
     ap.add_argument("--port", type=int, default=8790)
     ap.add_argument("--host", default="127.0.0.1")
-    ap.add_argument("--open", action="store_true", help="Open browser")
+    ap.add_argument("--open", action="store_true")
     args = ap.parse_args()
 
     cfg = load_providers()
     Handler.cfg = cfg
 
-    server = HTTPServer((args.host, args.port), Handler)
+    server = ThreadedHTTPServer((args.host, args.port), Handler)
     url = f"http://{args.host}:{args.port}"
-    print(f"api-router Web UI: {url}")
-    print(f"Press Ctrl+C to stop")
+    print(f"api-router Web UI: {url}", flush=True)
+    print(f"Press Ctrl+C to stop", flush=True)
 
     if args.open:
         webbrowser.open(url)
@@ -420,9 +420,8 @@ def main():
     try:
         server.serve_forever()
     except KeyboardInterrupt:
-        print("\nStopped")
+        print("\nStopped", flush=True)
         server.server_close()
-
 
 if __name__ == "__main__":
     main()
