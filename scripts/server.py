@@ -294,7 +294,7 @@ WEB_UI = r'''<!DOCTYPE html>
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>api-router 鎺у埗鍙?/title>
+<title>api-router 控制台</title>
 <style>
 :root{--bg:#0f172a;--card:#1e293b;--card2:#334155;--green:#10b981;--red:#ef4444;--yellow:#f59e0b;--blue:#3b82f6;--purple:#8b5cf6;--text:#e2e8f0;--dim:#94a3b8;--border:#475569;--radius:12px}
 *{margin:0;padding:0;box-sizing:border-box}
@@ -303,11 +303,9 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Microsoft YaHei',s
 h1{font-size:28px;margin-bottom:8px}
 .subtitle{color:var(--dim);margin-bottom:24px;font-size:14px}
 .grid{display:grid;gap:16px;margin-bottom:16px}
-.grid-2{grid-template-columns:repeat(auto-fit,minmax(360px,1fr))}
 .grid-3{grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}
 .card{background:var(--card);border-radius:var(--radius);padding:20px;border:1px solid var(--border)}
 .card h2{font-size:16px;margin-bottom:12px;display:flex;align-items:center;gap:8px}
-.card h2 .icon{font-size:20px}
 .badge{display:inline-block;padding:2px 8px;border-radius:6px;font-size:11px;font-weight:600}
 .badge-green{background:#065f46;color:#6ee7b7}
 .badge-red{background:#7f1d1d;color:#fca5a5}
@@ -323,7 +321,6 @@ h1{font-size:28px;margin-bottom:8px}
 .btn:hover{transform:translateY(-1px);box-shadow:0 4px 12px rgba(0,0,0,.3)}
 .btn-green{background:var(--green);color:#fff}
 .btn-blue{background:var(--blue);color:#fff}
-.btn-red{background:var(--red);color:#fff}
 .btn-ghost{background:transparent;border:1px solid var(--border);color:var(--text)}
 .btn-sm{padding:5px 10px;font-size:11px}
 .key-row{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--border)}
@@ -350,279 +347,52 @@ input:focus{border-color:var(--blue)}
 .tab.active{background:var(--card);color:var(--text)}
 .hidden{display:none}
 .empty{color:var(--dim);text-align:center;padding:24px;font-size:13px}
-.tier-label{font-size:10px;text-transform:uppercase}
 </style>
 </head>
 <body>
 <div class="container">
-<h1>api-router 鎺у埗鍙?/h1>
-<p class="subtitle">澶氭彁渚涘晢鑷姩鍒囨崲璺敱 &middot; Codex CLI 閰嶅宸ュ叿 &middot; mimo2codex 浼翠荆椤圭洰</p>
-
+<h1>api-router 控制台</h1>
+<p class="subtitle">多提供商自动切换路由 &middot; Codex CLI 配套工具 &middot; mimo2codex 伴侣项目</p>
 <div class="tab-bar">
-  <div class="tab active" onclick="showTab('models',this)">妯″瀷绠＄悊</div>
-  <div class="tab" onclick="showTab('keys',this)">API 瀵嗛挜</div>
-  <div class="tab" onclick="showTab('cost',this)">璐圭敤缁熻</div>
-  <div class="tab" onclick="showTab('config',this)">閰嶇疆鏂囦欢</div>
+  <div class="tab active" onclick="showTab('models',this)">模型管理</div>
+  <div class="tab" onclick="showTab('keys',this)">API 密钥</div>
+  <div class="tab" onclick="showTab('cost',this)">费用统计</div>
+  <div class="tab" onclick="showTab('config',this)">配置文件</div>
 </div>
-
-<!-- 妯″瀷绠＄悊 -->
 <div id="tab-models">
 <div class="grid grid-3" id="current-boxes"></div>
 <div id="providers-list"></div>
-<div class="card" style="margin-top:16px">
-  <h2><span class="icon">&#128279;</span> 鑷姩鍥為€€閾捐矾</h2>
-  <div id="fallback-display"></div>
+<div class="card" style="margin-top:16px"><h2>🔗 自动回退链路</h2><div id="fallback-display"></div></div>
+<div style="text-align:right;margin-top:12px"><button class="btn btn-ghost btn-sm" onclick="testAll()">测试全部提供商</button></div>
 </div>
-<div style="text-align:right;margin-top:12px">
-  <button class="btn btn-ghost btn-sm" onclick="testAll()">娴嬭瘯鍏ㄩ儴鎻愪緵鍟?/button>
+<div id="tab-keys" class="hidden"><div class="card"><h2>🔑 API 密钥管理</h2><p style="font-size:12px;color:var(--dim);margin-bottom:16px">密钥保存在环境变量中，当前会话生效。建议添加到系统环境变量持久保存。</p><div id="keys-list"></div></div></div>
+<div id="tab-cost" class="hidden"><div class="grid grid-3" id="cost-stats"></div><div class="card" style="margin-top:16px"><h2>📈 各模型用量</h2><div id="cost-models"></div></div><div class="card" style="margin-top:16px"><h2>📅 最近调用记录</h2><div id="cost-entries" style="max-height:300px;overflow-y:auto"></div></div></div>
+<div id="tab-config" class="hidden"><div class="card"><h2>⚙ config.toml 配置</h2><p style="font-size:12px;color:var(--dim);margin-bottom:12px">直接编辑 Codex CLI 配置文件，修改后需重启 Codex CLI 生效。</p><textarea id="config-editor" style="width:100%;min-height:400px;background:var(--card2);border:1px solid var(--border);border-radius:8px;padding:12px;color:var(--text);font-family:monospace;font-size:12px;resize:vertical"></textarea><div style="margin-top:12px;display:flex;gap:8px;justify-content:flex-end"><button class="btn btn-ghost btn-sm" onclick="loadConfig()">重新加载</button><button class="btn btn-blue btn-sm" onclick="saveConfig()">保存</button></div></div></div>
 </div>
-</div>
-
-<!-- API 瀵嗛挜 -->
-<div id="tab-keys" class="hidden">
-<div class="card">
-  <h2><span class="icon">&#128273;</span> API 瀵嗛挜绠＄悊</h2>
-  <p style="font-size:12px;color:var(--dim);margin-bottom:16px">瀵嗛挜淇濆瓨鍦ㄧ幆澧冨彉閲忎腑銆傝缃悗鍦ㄥ綋鍓嶄細璇濈敓鏁堬紝閲嶅惎鍚庨渶閲嶆柊璁剧疆銆傚缓璁皢瀵嗛挜娣诲姞鍒扮郴缁熺幆澧冨彉閲忎腑鎸佷箙淇濆瓨銆?/p>
-  <div id="keys-list"></div>
-</div>
-</div>
-
-<!-- 璐圭敤缁熻 -->
-<div id="tab-cost" class="hidden">
-<div class="grid grid-3" id="cost-stats"></div>
-<div class="card" style="margin-top:16px">
-  <h2><span class="icon">&#128200;</span> 鍚勬ā鍨嬬敤閲?/h2>
-  <div id="cost-models"></div>
-</div>
-<div class="card" style="margin-top:16px">
-  <h2><span class="icon">&#128197;</span> 鏈€杩戣皟鐢ㄨ褰?/h2>
-  <div id="cost-entries" style="max-height:300px;overflow-y:auto"></div>
-</div>
-</div>
-
-<!-- 閰嶇疆鏂囦欢 -->
-<div id="tab-config" class="hidden">
-<div class="card">
-  <h2><span class="icon">&#9881;</span> config.toml 閰嶇疆</h2>
-  <p style="font-size:12px;color:var(--dim);margin-bottom:12px">鐩存帴缂栬緫 Codex CLI 鐨勯厤缃枃浠躲€備慨鏀瑰悗闇€閲嶅惎 Codex CLI 鐢熸晥銆?/p>
-  <textarea id="config-editor" style="width:100%;min-height:400px;background:var(--card2);border:1px solid var(--border);border-radius:8px;padding:12px;color:var(--text);font-family:monospace;font-size:12px;resize:vertical"></textarea>
-  <div style="margin-top:12px;display:flex;gap:8px;justify-content:flex-end">
-    <button class="btn btn-ghost btn-sm" onclick="loadConfig()">閲嶆柊鍔犺浇</button>
-    <button class="btn btn-blue btn-sm" onclick="saveConfig()">淇濆瓨</button>
-  </div>
-</div>
-</div>
-
-</div>
-
 <script>
-const API = '';
-let statusData = null;
-
-function showTab(name, el){
-  document.querySelectorAll('[id^=tab-]').forEach(e=>e.classList.add('hidden'));
-  document.getElementById('tab-'+name).classList.remove('hidden');
-  document.querySelectorAll('.tab').forEach(e=>e.classList.remove('active'));
-  el.classList.add('active');
-  if(name==='cost') loadCost();
-  if(name==='config') loadConfig();
-}
-
-async function api(path, opts={}){
-  const r = await fetch(API+path, {headers:{'Content-Type':'application/json'}, ...opts});
-  return r.json();
-}
-
-function toast(msg, ok=true){
-  const d = document.createElement('div');
-  d.className = 'toast ' + (ok ? 'toast-ok' : 'toast-err');
-  d.textContent = msg;
-  document.body.appendChild(d);
-  setTimeout(()=>d.remove(), 3500);
-}
-
-const TIER_ZH = {primary:'涓诲姏',budget:'缁忔祹',fallback:'澶囩敤',multimodal:'澶氭ā鎬?,premium:'鏃楄埌'};
-const TIER_CLASS = {primary:'badge-green',budget:'badge-blue',fallback:'badge-yellow',multimodal:'badge-purple',premium:'badge-red'};
-
-function renderStatus(){
-  const d = statusData;
-  const boxes = document.getElementById('current-boxes');
-  let curModel = null;
-  for(const p of d.providers){
-    for(const m of p.models){
-      if(m.active) curModel = {provider:p, model:m};
-    }
-  }
-  if(curModel){
-    const ctx = (curModel.model.context / 1000) | 0;
-    boxes.innerHTML = `
-      <div class="card"><div class="stat"><div class="num" style="font-size:18px">${curModel.model.displayName}</div><div class="label">褰撳墠妯″瀷</div></div></div>
-      <div class="card"><div class="stat"><div class="num" style="font-size:18px">${curModel.provider.displayName}</div><div class="label">褰撳墠鎻愪緵鍟?/div></div></div>
-      <div class="card"><div class="stat"><div class="num" style="font-size:18px">${curModel.model.costIn} / ${curModel.model.costOut}</div><div class="label">浠锋牸 (鍏?鐧句竾Token 杈撳叆/杈撳嚭)</div></div></div>
-    `;
-  } else {
-    boxes.innerHTML = '<div class="card" style="grid-column:1/-1"><div class="empty">鏈娴嬪埌褰撳墠妯″瀷锛岃鍦ㄤ笅鏂归€夋嫨涓€涓ā鍨嬪垏鎹?/div></div>';
-  }
-
-  const list = document.getElementById('providers-list');
-  list.innerHTML = '';
-  for(const p of d.providers){
-    let modelsHtml = '';
-    for(const m of p.models){
-      const mm = m.multimodal ? '<span class="badge badge-purple">瑙嗚</span>' : '';
-      const active = m.active ? 'active' : '';
-      const tier = TIER_CLASS[m.tier] || 'badge-blue';
-      const tierLabel = TIER_ZH[m.tier] || m.tier;
-      const ctx = (m.context / 1000) | 0;
-      modelsHtml += `<div class="model-row ${active}" onclick="switchModel('${p.id}','${m.id}')">
-        <span class="model-name">${mm} ${m.displayName}</span>
-        <span class="model-meta">
-          <span class="badge ${tier}">${tierLabel}</span>
-          <span>${m.costIn}/${m.costOut} 鍏?/span>
-          <span>${ctx}K</span>
-        </span>
-      </div>`;
-    }
-    const keyBadge = p.hasKey
-      ? '<span class="badge badge-green">宸查厤缃?/span>'
-      : '<span class="badge badge-red">鏈厤缃?/span>';
-    list.innerHTML += `<div class="card" style="margin-top:16px">
-      <h2><span class="icon">&#127760;</span> ${p.displayName} <span style="font-size:12px;color:var(--dim)">(${p.id}/${p.shortcut})</span> ${keyBadge}
-        <span style="flex:1"></span>
-        <button class="btn btn-ghost btn-sm" onclick="testProvider('${p.id}')">娴嬭瘯</button>
-      </h2>
-      ${modelsHtml}
-    </div>`;
-  }
-
-  const fb = document.getElementById('fallback-display');
-  const renderChain = arr => arr.map(s => `<span class="fallback-node">${s}</span>`).join('<span class="fallback-arrow"> &#8594; </span>');
-  const textChain = d.fallback.text || [];
-  const mmChain = d.fallback.multimodal || [];
-  fb.innerHTML = `
-    <p style="font-size:13px;color:var(--dim);margin-bottom:8px">&#128172; 鏂囨湰浠诲姟鍥為€€閾捐矾锛?/p>
-    <div class="fallback-chain">${renderChain(textChain)}</div>
-    <p style="font-size:13px;color:var(--dim);margin:14px 0 8px">&#128248; 澶氭ā鎬佷换鍔″洖閫€閾捐矾锛堝浘鐗?瑙嗛锛夛細</p>
-    <div class="fallback-chain">${renderChain(mmChain)}</div>
-    <p style="font-size:11px;color:var(--dim);margin-top:12px">褰撻閫夋ā鍨嬪け璐ユ椂锛岀郴缁熻嚜鍔ㄦ部閾捐矾灏濊瘯涓嬩竴涓ā鍨嬨€傚妯℃€佸唴瀹癸紙鍥剧墖/瑙嗛锛変細鑷姩鍒囨崲鍒版敮鎸佽瑙夌殑妯″瀷銆?/p>
-  `;
-}
-
-async function loadStatus(){
-  statusData = await api('/api/status');
-  renderStatus();
-}
-
-async function switchModel(provider, model){
-  if(!confirm('纭畾瑕佸垏鎹㈡ā鍨嬪悧锛焅n\n鎻愪緵鍟? ' + provider + '\n妯″瀷: ' + model + '\n\n鍒囨崲鍚庨渶瑕侀噸鍚?Codex CLI 鐢熸晥銆?)) return;
-  const r = await api('/api/switch', {method:'POST', body:JSON.stringify({provider, model})});
-  toast(r.message, r.ok);
-  if(r.ok) loadStatus();
-}
-
-async function testProvider(id){
-  toast('姝ｅ湪娴嬭瘯 ' + id + '...', true);
-  const r = await api('/api/test', {method:'POST', body:JSON.stringify({provider:id})});
-  const res = r[id];
-  toast(id + ': ' + (res.ok ? '杩炴帴鎴愬姛 (' + res.latency + '绉?' : '杩炴帴澶辫触 - ' + res.error), res.ok);
-}
-
-async function testAll(){
-  toast('姝ｅ湪娴嬭瘯鎵€鏈夋彁渚涘晢...', true);
-  const r = await api('/api/test', {method:'POST', body:'{}'});
-  let i = 0;
-  for(const [k, v] of Object.entries(r)){
-    setTimeout(()=>{
-      toast(k + ': ' + (v.ok ? '杩炴帴鎴愬姛 (' + v.latency + '绉?' : '杩炴帴澶辫触 - ' + v.error), v.ok);
-    }, i * 600);
-    i++;
-  }
-}
-
-// API 瀵嗛挜
-function renderKeys(){
-  const d = statusData;
-  const list = document.getElementById('keys-list');
-  list.innerHTML = '';
-  for(const [name, info] of Object.entries(d.keys)){
-    const statusHtml = info.set
-      ? '<span class="badge badge-green">宸茶缃? ' + info.preview + '</span>'
-      : '<span class="badge badge-red">鏈缃?/span>';
-    list.innerHTML += `<div class="key-row">
-      <span class="key-name">${name}</span>
-      <span class="key-env">${info.env}</span>
-      ${statusHtml}
-      <input type="password" id="key-${name}" placeholder="sk-..." style="width:220px">
-      <button class="btn btn-ghost btn-sm" onclick="setKey('${name}')">璁剧疆</button>
-    </div>`;
-  }
-}
-
-async function setKey(name){
-  const input = document.getElementById('key-'+name);
-  const val = input.value.trim();
-  if(!val){ toast('璇疯緭鍏?API 瀵嗛挜', false); return; }
-  const r = await api('/api/set-key', {method:'POST', body:JSON.stringify({provider:name, apiKey:val})});
-  toast(r.message, r.ok);
-  if(r.ok){ input.value = ''; loadStatus(); }
-}
-
-// 璐圭敤缁熻
-async function loadCost(){
-  const d = await api('/api/cost');
-  const remaining = Math.max(0, d.budget - d.totalCost);
-  const barColor = d.pct > 80 ? 'var(--red)' : d.pct > 50 ? 'var(--yellow)' : 'var(--green)';
-  document.getElementById('cost-stats').innerHTML = `
-    <div class="card"><div class="stat"><div class="num">${d.totalCost.toFixed(4)}</div><div class="label">鎬绘秷鑰楋紙鍏冿級</div></div></div>
-    <div class="card"><div class="stat"><div class="num">${remaining.toFixed(2)}</div><div class="label">棰勭畻鍓╀綑锛堝厓锛?/div></div></div>
-    <div class="card"><div class="stat"><div class="num">${d.pct}%</div><div class="label">宸茬敤棰勭畻</div><div class="cost-bar"><div class="cost-fill" style="width:${Math.min(d.pct,100)}%;background:${barColor}"></div></div></div></div>
-  `;
-
-  const models = document.getElementById('cost-models');
-  if(Object.keys(d.perModel).length === 0){
-    models.innerHTML = '<div class="empty">鏆傛棤浣跨敤璁板綍</div>';
-  } else {
-    models.innerHTML = '';
-    for(const [k, v] of Object.entries(d.perModel).sort((a,b) => b[1].cost - a[1].cost)){
-      models.innerHTML += `<div class="model-row"><span class="model-name">${k}</span><span class="model-meta"><span>${v.calls} 娆¤皟鐢?/span><span>${v.cost.toFixed(4)} 鍏?/span></span></div>`;
-    }
-  }
-
-  const entries = document.getElementById('cost-entries');
-  if(d.entries.length === 0){
-    entries.innerHTML = '<div class="empty">鏆傛棤璋冪敤璁板綍</div>';
-  } else {
-    entries.innerHTML = '';
-    for(const e of [...d.entries].reverse().slice(0, 30)){
-      const ok = e.ok ? '<span class="badge badge-green">鎴愬姛</span>' : '<span class="badge badge-red">澶辫触</span>';
-      entries.innerHTML += `<div style="display:flex;gap:12px;padding:6px 0;border-bottom:1px solid var(--border);font-size:12px;align-items:center">
-        <span style="color:var(--dim);min-width:150px">${e.ts||''}</span>
-        <span style="flex:1;font-family:monospace">${e.p}/${e.m}</span>
-        <span>${e.in||0}+${e.out||0} token</span>
-        <span>${(e.cost||0).toFixed(4)} 鍏?/span>
-        ${ok}
-      </div>`;
-    }
-  }
-}
-
-// 閰嶇疆鏂囦欢
-async function loadConfig(){
-  const d = await api('/api/config');
-  document.getElementById('config-editor').value = d.toml;
-}
-async function saveConfig(){
-  const toml = document.getElementById('config-editor').value;
-  if(!confirm('纭畾瑕佷繚瀛橀厤缃枃浠跺悧锛?)) return;
-  const r = await api('/api/save-config', {method:'POST', body:JSON.stringify({toml})});
-  toast(r.message, r.ok);
-}
-
-// 鍒濆鍖?loadStatus().then(() => { renderKeys(); });
+const API='';
+let statusData=null;
+function showTab(n,el){document.querySelectorAll('[id^=tab-]').forEach(e=>e.classList.add('hidden'));document.getElementById('tab-'+n).classList.remove('hidden');document.querySelectorAll('.tab').forEach(e=>e.classList.remove('active'));el.classList.add('active');if(n==='cost')loadCost();if(n==='config')loadConfig();}
+async function api(p,o={}){return(await fetch(API+p,{headers:{'Content-Type':'application/json'},...o})).json();}
+function toast(m,ok=true){const d=document.createElement('div');d.className='toast '+(ok?'toast-ok':'toast-err');d.textContent=m;document.body.appendChild(d);setTimeout(()=>d.remove(),3500);}
+const TZ={primary:'主力',budget:'经济',fallback:'备用',multimodal:'多模态',premium:'旗舰'};
+const TC={primary:'badge-green',budget:'badge-blue',fallback:'badge-yellow',multimodal:'badge-purple',premium:'badge-red'};
+function renderStatus(){const d=statusData;const bx=document.getElementById('current-boxes');let cur=null;for(const p of d.providers)for(const m of p.models)if(m.active)cur={provider:p,model:m};if(cur){bx.innerHTML='<div class="card"><div class="stat"><div class="num" style="font-size:18px">'+cur.model.displayName+'</div><div class="label">当前模型</div></div></div><div class="card"><div class="stat"><div class="num" style="font-size:18px">'+cur.provider.displayName+'</div><div class="label">当前提供商</div></div></div><div class="card"><div class="stat"><div class="num" style="font-size:18px">'+cur.model.costIn+' / '+cur.model.costOut+'</div><div class="label">价格 (元/百万Token 输入/输出)</div></div></div>';}else{bx.innerHTML='<div class="card" style="grid-column:1/-1"><div class="empty">未检测到当前模型，请在下方选择一个模型切换</div></div>';}
+const ls=document.getElementById('providers-list');ls.innerHTML='';for(const p of d.providers){let mh='';for(const m of p.models){const mm=m.multimodal?'<span class="badge badge-purple">视觉</span>':' ';const a=m.active?'active':'';const t=TC[m.tier]||'badge-blue';const tl=TZ[m.tier]||m.tier;const ct=(m.context/1000)|0;mh+='<div class="model-row '+a+'" onclick="switchModel(\''+p.id+'\',\''+m.id+'\')"><span class="model-name">'+mm+' '+m.displayName+'</span><span class="model-meta"><span class="badge '+t+'">'+tl+'</span><span>'+m.costIn+'/'+m.costOut+' 元</span><span>'+ct+'K</span></span></div>';}const kb=p.hasKey?'<span class="badge badge-green">已配置</span>':'<span class="badge badge-red">未配置</span>';ls.innerHTML+='<div class="card" style="margin-top:16px"><h2>'+p.displayName+' <span style="font-size:12px;color:var(--dim)">('+p.id+'/'+p.shortcut+')</span> '+kb+' <span style="flex:1"></span><button class="btn btn-ghost btn-sm" onclick="testProvider(\''+p.id+'\')">测试</button></h2>'+mh+'</div>';}
+const fb=document.getElementById('fallback-display');const rc=a=>a.map(s=>'<span class="fallback-node">'+s+'</span>').join(' <span class="fallback-arrow">&#8594;</span> ');fb.innerHTML='<p style="font-size:13px;color:var(--dim);margin-bottom:8px">文本任务回退链路：</p><div class="fallback-chain">'+rc(d.fallback.text||[])+'</div><p style="font-size:13px;color:var(--dim);margin:14px 0 8px">多模态任务回退链路（图片/视频）：</p><div class="fallback-chain">'+rc(d.fallback.multimodal||[])+'</div>';}
+async function loadStatus(){statusData=await api('/api/status');renderStatus();}
+async function switchModel(p,m){if(!confirm('确定要切换模型吗？\n提供商: '+p+'\n模型: '+m+'\n切换后需重启 Codex CLI。'))return;const r=await api('/api/switch',{method:'POST',body:JSON.stringify({provider:p,model:m})});toast(r.message,r.ok);if(r.ok)loadStatus();}
+async function testProvider(id){toast('正在测试 '+id+'...',true);const r=await api('/api/test',{method:'POST',body:JSON.stringify({provider:id})});const rs=r[id];toast(id+': '+(rs.ok?'连接成功 ('+rs.latency+'秒)':'连接失败 - '+rs.error),rs.ok);}
+async function testAll(){toast('正在测试所有提供商...',true);const r=await api('/api/test',{method:'POST',body:'{}'});let i=0;for(const[k,v]of Object.entries(r)){setTimeout(()=>{toast(k+': '+(v.ok?'连接成功 ('+v.latency+'秒)':'连接失败 - '+v.error),v.ok);},i*600);i++;}}
+function renderKeys(){const d=statusData;const ls=document.getElementById('keys-list');ls.innerHTML='';for(const[n,info]of Object.entries(d.keys)){const sh=info.set?'<span class="badge badge-green">已设置: '+info.preview+'</span>':'<span class="badge badge-red">未设置</span>';ls.innerHTML+='<div class="key-row"><span class="key-name">'+n+'</span><span class="key-env">'+info.env+'</span>'+sh+'<input type="password" id="key-'+n+'" placeholder="sk-..." style="width:220px"><button class="btn btn-ghost btn-sm" onclick="setKey(\''+n+'\')">设置</button></div>';}}
+async function setKey(n){const i=document.getElementById('key-'+n);const v=i.value.trim();if(!v){toast('请输入 API 密钥',false);return;}const r=await api('/api/set-key',{method:'POST',body:JSON.stringify({provider:n,apiKey:v})});toast(r.message,r.ok);if(r.ok){i.value='';loadStatus();}}
+async function loadCost(){const d=await api('/api/cost');const rem=Math.max(0,d.budget-d.totalCost);const bc=d.pct>80?'var(--red)':d.pct>50?'var(--yellow)':'var(--green)';document.getElementById('cost-stats').innerHTML='<div class="card"><div class="stat"><div class="num">'+d.totalCost.toFixed(4)+'</div><div class="label">总消耗（元）</div></div></div><div class="card"><div class="stat"><div class="num">'+rem.toFixed(2)+'</div><div class="label">预算剩余（元）</div></div></div><div class="card"><div class="stat"><div class="num">'+d.pct+'%</div><div class="label">已用预算</div><div class="cost-bar"><div class="cost-fill" style="width:'+Math.min(d.pct,100)+'%;background:'+bc+'"></div></div></div></div>';const ms=document.getElementById('cost-models');if(!Object.keys(d.perModel).length){ms.innerHTML='<div class="empty">暂无使用记录</div>';}else{ms.innerHTML='';for(const[k,v]of Object.entries(d.perModel).sort((a,b)=>b[1].cost-a[1].cost)){ms.innerHTML+='<div class="model-row"><span class="model-name">'+k+'</span><span class="model-meta"><span>'+v.calls+' 次调用</span><span>'+v.cost.toFixed(4)+' 元</span></span></div>';}}
+const en=document.getElementById('cost-entries');if(!d.entries.length){en.innerHTML='<div class="empty">暂无调用记录</div>';}else{en.innerHTML='';for(const e of[...d.entries].reverse().slice(0,30)){const ok=e.ok?'<span class="badge badge-green">成功</span>':'<span class="badge badge-red">失败</span>';en.innerHTML+='<div style="display:flex;gap:12px;padding:6px 0;border-bottom:1px solid var(--border);font-size:12px;align-items:center"><span style="color:var(--dim);min-width:150px">'+(e.ts||'')+'</span><span style="flex:1;font-family:monospace">'+e.p+'/'+e.m+'</span><span>'+(e.in||0)+'+'+(e.out||0)+' token</span><span>'+(e.cost||0).toFixed(4)+' 元</span>'+ok+'</div>';}}}
+async function loadConfig(){const d=await api('/api/config');document.getElementById('config-editor').value=d.toml;}
+async function saveConfig(){const t=document.getElementById('config-editor').value;if(!confirm('确定要保存配置文件吗？'))return;const r=await api('/api/save-config',{method:'POST',body:JSON.stringify({toml:t})});toast(r.message,r.ok);}
+loadStatus().then(()=>{renderKeys();});
 </script>
-</body>
-</html>
-'''
+</body></html>'''
 
 
 # ---------------------------------------------------------------------------
