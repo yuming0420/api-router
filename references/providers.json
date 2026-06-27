@@ -1,0 +1,181 @@
+{
+  "_comment": "api-router provider registry. Compatible with mimo2codex providers.json format.",
+  "_doc": "https://github.com/7as0nch/mimo2codex",
+
+  "providers": [
+    {
+      "id": "deepseek",
+      "shortcut": "ds",
+      "displayName": "DeepSeek",
+      "baseUrl": "https://api.deepseek.com",
+      "envKey": "DEEPSEEK_API_KEY",
+      "wireApi": "chat",
+      "defaultModel": "deepseek-v4-pro",
+      "models": [
+        {
+          "id": "deepseek-v4-pro",
+          "displayName": "DeepSeek V4 Pro",
+          "contextWindow": 1048576,
+          "maxOutput": 384000,
+          "capabilities": ["text", "code", "reasoning", "tools", "json"],
+          "multimodal": false,
+          "costPerMInput": 2.96,
+          "costPerMOutput": 5.92,
+          "tier": "primary"
+        },
+        {
+          "id": "deepseek-v4-flash",
+          "displayName": "DeepSeek V4 Flash",
+          "contextWindow": 1048576,
+          "maxOutput": 384000,
+          "capabilities": ["text", "code", "tools", "json"],
+          "multimodal": false,
+          "costPerMInput": 0.95,
+          "costPerMOutput": 1.91,
+          "tier": "budget"
+        }
+      ],
+      "features": {
+        "maxCompletionTokens": true,
+        "reasoningContent": true
+      }
+    },
+    {
+      "id": "siliconflow",
+      "shortcut": "sf",
+      "displayName": "SiliconFlow",
+      "baseUrl": "https://api.siliconflow.cn/v1",
+      "envKey": "SILICONFLOW_API_KEY",
+      "wireApi": "chat",
+      "defaultModel": "Qwen/Qwen3.5-397B-A17B",
+      "models": [
+        {
+          "id": "deepseek-ai/DeepSeek-V4-Pro",
+          "displayName": "SF DeepSeek V4 Pro",
+          "contextWindow": 1048576,
+          "maxOutput": 384000,
+          "capabilities": ["text", "code", "reasoning", "tools"],
+          "multimodal": false,
+          "costPerMInput": 12.0,
+          "costPerMOutput": 24.0,
+          "tier": "fallback"
+        },
+        {
+          "id": "deepseek-ai/DeepSeek-V4-Flash",
+          "displayName": "SF DeepSeek V4 Flash",
+          "contextWindow": 1048576,
+          "maxOutput": 384000,
+          "capabilities": ["text", "code", "tools"],
+          "multimodal": false,
+          "costPerMInput": 1.0,
+          "costPerMOutput": 2.0,
+          "tier": "budget"
+        },
+        {
+          "id": "Qwen/Qwen3-Coder-30B-A3B-Instruct",
+          "displayName": "Qwen3 Coder 30B",
+          "contextWindow": 262144,
+          "maxOutput": 131072,
+          "capabilities": ["text", "code", "tools"],
+          "multimodal": false,
+          "costPerMInput": 0.7,
+          "costPerMOutput": 2.8,
+          "tier": "budget"
+        },
+        {
+          "id": "Qwen/Qwen3.5-397B-A17B",
+          "displayName": "Qwen3.5 397B MoE",
+          "contextWindow": 262144,
+          "maxOutput": 131072,
+          "capabilities": ["text", "code", "reasoning", "tools"],
+          "multimodal": false,
+          "costPerMInput": 1.2,
+          "costPerMOutput": 8.4,
+          "tier": "primary"
+        },
+        {
+          "id": "moonshotai/Kimi-K2.7-Code",
+          "displayName": "Kimi K2.7 Code",
+          "contextWindow": 262144,
+          "maxOutput": 131072,
+          "capabilities": ["text", "code", "reasoning", "tools", "vision"],
+          "multimodal": true,
+          "costPerMInput": 6.5,
+          "costPerMOutput": 27.0,
+          "tier": "multimodal"
+        },
+        {
+          "id": "zai-org/GLM-5.2",
+          "displayName": "GLM 5.2",
+          "contextWindow": 1048576,
+          "maxOutput": 131072,
+          "capabilities": ["text", "code", "reasoning", "tools"],
+          "multimodal": false,
+          "costPerMInput": 6.0,
+          "costPerMOutput": 28.0,
+          "tier": "primary"
+        }
+      ],
+      "features": {}
+    },
+    {
+      "id": "openrouter",
+      "shortcut": "or",
+      "displayName": "OpenRouter",
+      "baseUrl": "https://openrouter.ai/api/v1",
+      "envKey": "OPENROUTER_API_KEY",
+      "wireApi": "chat",
+      "defaultModel": "google/gemini-2.5-flash",
+      "models": [
+        {
+          "id": "anthropic/claude-sonnet-4.6",
+          "displayName": "Claude Sonnet 4.6",
+          "contextWindow": 1000000,
+          "maxOutput": 128000,
+          "capabilities": ["text", "code", "reasoning", "tools", "json", "vision"],
+          "multimodal": true,
+          "costPerMInput": 20.46,
+          "costPerMOutput": 102.3,
+          "tier": "premium"
+        },
+        {
+          "id": "google/gemini-2.5-flash",
+          "displayName": "Gemini 2.5 Flash",
+          "contextWindow": 1048576,
+          "maxOutput": 65535,
+          "capabilities": ["text", "code", "tools", "json", "vision"],
+          "multimodal": true,
+          "costPerMInput": 2.04,
+          "costPerMOutput": 17.05,
+          "tier": "multimodal"
+        }
+      ],
+      "features": {}
+    }
+  ],
+
+  "routing": {
+    "defaultProvider": "deepseek",
+    "defaultModel": "deepseek-v4-pro",
+    "fallbackChain": [
+      {"provider": "deepseek", "model": "deepseek-v4-pro"},
+      {"provider": "siliconflow", "model": "Qwen/Qwen3.5-397B-A17B"},
+      {"provider": "siliconflow", "model": "deepseek-ai/DeepSeek-V4-Flash"}
+    ],
+    "multimodalFallback": [
+      {"provider": "siliconflow", "model": "moonshotai/Kimi-K2.7-Code"},
+      {"provider": "openrouter", "model": "google/gemini-2.5-flash"},
+      {"provider": "openrouter", "model": "anthropic/claude-sonnet-4.6"}
+    ],
+    "errorPatterns": {
+      "multimodal_unsupported": ["image", "video", "vision", "multimodal", "not support", "unsupported", "invalid_image", "image_url", "does not support image"],
+      "rate_limited": ["rate_limit", "429", "too many requests", "quota exceeded"],
+      "context_too_long": ["context_length_exceeded", "maximum context", "token limit"]
+    }
+  },
+
+  "budget": {
+    "monthlyLimitCny": 100,
+    "alertThresholdPct": 80
+  }
+}

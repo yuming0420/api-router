@@ -1,0 +1,7 @@
+﻿__pycache__/
+*.pyc
+.env
+references/usage.json
+references/backups/
+server_out.txt
+server_err.txt

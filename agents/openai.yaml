@@ -1,0 +1,8 @@
+interface:
+  display_name: "API Router"
+  short_description: "Multi-provider fallback"
+  default_prompt: "Use $api-router to switch to the best model for my task"
+  brand_color: "#10B981"
+
+policy:
+  allow_implicit_invocation: true
